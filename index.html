@@ -1,0 +1,993 @@
+import { useState, useEffect, useRef } from "react";
+
+// ═══════════════════════════════════════════════════════════════
+//  STORAGE HELPERS
+// ═══════════════════════════════════════════════════════════════
+const LS = {
+  get: (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+
+// ═══════════════════════════════════════════════════════════════
+//  BUILT-IN THEMES
+// ═══════════════════════════════════════════════════════════════
+const THEMES = {
+  gold: {
+    id: "gold", name: "Gold Luxury", preview: "#c9a84c",
+    bg: "#080c10", navBg: "rgba(8,12,16,0.97)", cardBg: "#0d1117",
+    sectionBg: "#0c1015", text: "#e8e0d0", textMuted: "#6a6050",
+    accent: "#c9a84c", accentGrad: "linear-gradient(135deg,#c9a84c,#9a6820)",
+    border: "rgba(201,168,76,0.15)", font: "'Georgia',serif",
+  },
+  midnight: {
+    id: "midnight", name: "Midnight Blue", preview: "#3b82f6",
+    bg: "#060814", navBg: "rgba(6,8,20,0.97)", cardBg: "#0d1020",
+    sectionBg: "#0a0d1a", text: "#e0e8ff", textMuted: "#5a6080",
+    accent: "#3b82f6", accentGrad: "linear-gradient(135deg,#3b82f6,#1d4ed8)",
+    border: "rgba(59,130,246,0.15)", font: "'Georgia',serif",
+  },
+  crimson: {
+    id: "crimson", name: "Crimson Dark", preview: "#ef4444",
+    bg: "#0a0606", navBg: "rgba(10,6,6,0.97)", cardBg: "#120808",
+    sectionBg: "#0d0606", text: "#f0e0e0", textMuted: "#6a5050",
+    accent: "#ef4444", accentGrad: "linear-gradient(135deg,#ef4444,#b91c1c)",
+    border: "rgba(239,68,68,0.15)", font: "'Georgia',serif",
+  },
+  emerald: {
+    id: "emerald", name: "Emerald Night", preview: "#10b981",
+    bg: "#060e0a", navBg: "rgba(6,14,10,0.97)", cardBg: "#0a1510",
+    sectionBg: "#080f0c", text: "#e0f0e8", textMuted: "#4a6050",
+    accent: "#10b981", accentGrad: "linear-gradient(135deg,#10b981,#047857)",
+    border: "rgba(16,185,129,0.15)", font: "'Georgia',serif",
+  },
+  white: {
+    id: "white", name: "Clean White", preview: "#111111",
+    bg: "#f8f9fc", navBg: "rgba(248,249,252,0.97)", cardBg: "#ffffff",
+    sectionBg: "#f0f2f7", text: "#1a1a2e", textMuted: "#6b7280",
+    accent: "#111111", accentGrad: "linear-gradient(135deg,#111,#444)",
+    border: "rgba(0,0,0,0.1)", font: "'Georgia',serif",
+  },
+  sunset: {
+    id: "sunset", name: "Sunset Orange", preview: "#f97316",
+    bg: "#0c0804", navBg: "rgba(12,8,4,0.97)", cardBg: "#150e06",
+    sectionBg: "#110b05", text: "#f0e8d8", textMuted: "#6a5530",
+    accent: "#f97316", accentGrad: "linear-gradient(135deg,#f97316,#c2410c)",
+    border: "rgba(249,115,22,0.15)", font: "'Georgia',serif",
+  },
+};
+
+// ═══════════════════════════════════════════════════════════════
+//  PIXEL TRACKER
+// ═══════════════════════════════════════════════════════════════
+const Pixel = {
+  fire(px, event, data = {}) {
+    const cfg = LS.get("sd_pixels", {});
+    const log = { time: new Date().toLocaleTimeString(), px, event, data: JSON.stringify(data).slice(0, 80) };
+    const logs = LS.get("sd_pixel_logs", []);
+    LS.set("sd_pixel_logs", [log, ...logs].slice(0, 60));
+    if (px === "meta" && cfg.metaOn && cfg.metaId) console.log(`[META ${cfg.metaId}]`, event, data);
+    if (px === "tiktok" && cfg.tiktokOn && cfg.tiktokId) console.log(`[TIKTOK ${cfg.tiktokId}]`, event, data);
+    if (px === "google" && cfg.googleOn && cfg.googleId) console.log(`[GA4 ${cfg.googleId}]`, event, data);
+    if (px === "snap" && cfg.snapOn && cfg.snapId) console.log(`[SNAP ${cfg.snapId}]`, event, data);
+  },
+  page() { ["meta","tiktok","google","snap"].forEach(p => this.fire(p, "PageView")); },
+  view(car) { const d={name:car.name,value:car.price,currency:"PKR"}; ["meta","tiktok","google","snap"].forEach(p=>this.fire(p,"ViewContent",d)); },
+  checkout(car) { const d={name:car.name,value:car.price,currency:"PKR"}; this.fire("meta","InitiateCheckout",d); this.fire("tiktok","InitiateCheckout",d); this.fire("google","begin_checkout",d); this.fire("snap","START_CHECKOUT",d); },
+  purchase(car,total) { const d={name:car.name,value:total,currency:"PKR"}; this.fire("meta","Purchase",d); this.fire("tiktok","CompletePayment",d); this.fire("google","purchase",d); this.fire("snap","PURCHASE",d); },
+};
+
+// ═══════════════════════════════════════════════════════════════
+//  DEFAULT DATA
+// ═══════════════════════════════════════════════════════════════
+const DEF_SITE = {
+  businessName:"Sarah Drive", tagline:"Premium Car Rental", logo:"🚗",
+  heroBadge:"✦ PAKISTAN KI PREMIUM CAR RENTAL ✦",
+  heroTitle:"Safar Ko Banao", heroHighlight:"Yadgar Tajruba",
+  heroSub:"Luxury aur economy cars — daily, weekly ya monthly. 24/7 support.",
+  btn1:"Gari Chunain →", btn2:"Hamare Barey Mein",
+  announcementOn:true, announcement:"🎉 Pehli booking par 10% OFF!",
+  stats:[{n:"500+",l:"Happy Customers"},{n:"50+",l:"Cars Fleet"},{n:"24/7",l:"Support"},{n:"5★",l:"Rating"}],
+  whyTitle:"Hum Kyun?",
+  why:[{i:"🛡️",t:"Fully Insured",d:"Saari cars insured"},{i:"💳",t:"Online Payment",d:"3 payment options"},{i:"🔧",t:"Serviced",d:"Har trip pehle"},{i:"📞",t:"24/7 Help",d:"Kabhi bhi call"}],
+  phone:"0300-SARAH-CAR", email:"info@sarahdrive.pk", address:"Lahore, Pakistan",
+  footerText:"Sarah Drive © 2024 — Sab Haq Mahfooz",
+};
+const DEF_CARS = [
+  {id:1,name:"Toyota Camry",type:"Sedan",price:5000,seats:5,fuel:"Petrol",img:"🚗",status:"Available",col:"#0d1b2a"},
+  {id:2,name:"Honda CR-V",type:"SUV",price:8000,seats:7,fuel:"Petrol",img:"🚙",status:"Available",col:"#1b2838"},
+  {id:3,name:"Toyota Corolla",type:"Sedan",price:4000,seats:5,fuel:"Petrol",img:"🚘",status:"Rented",col:"#0f2027"},
+  {id:4,name:"Suzuki Jimny",type:"4x4",price:7000,seats:4,fuel:"Petrol",img:"🛻",status:"Available",col:"#1a0533"},
+  {id:5,name:"Mercedes C-Class",type:"Luxury",price:15000,seats:5,fuel:"Diesel",img:"🏎️",status:"Available",col:"#0a1628"},
+  {id:6,name:"Toyota Hiace",type:"Van",price:10000,seats:12,fuel:"Diesel",img:"🚐",status:"Available",col:"#0d2137"},
+];
+const DEF_BOOKS = [
+  {id:1,customer:"Ali Hassan",car:"Toyota Camry",from:"2024-01-15",to:"2024-01-18",days:3,total:15000,status:"Confirmed",phone:"0300-1234567",payment:"JazzCash"},
+  {id:2,customer:"Sara Ahmed",car:"Honda CR-V",from:"2024-01-20",to:"2024-01-25",days:5,total:40000,status:"Pending",phone:"0321-9876543",payment:"EasyPaisa"},
+  {id:3,customer:"Usman Khan",car:"Mercedes",from:"2024-01-22",to:"2024-01-23",days:1,total:15000,status:"Completed",phone:"0333-1122334",payment:"Card"},
+];
+const DEF_ADMIN = { email:"admin@sarahdrive.pk", password:"admin123" };
+
+// ═══════════════════════════════════════════════════════════════
+//  ROOT
+// ═══════════════════════════════════════════════════════════════
+export default function App() {
+  const [view, setView] = useState("login");
+  const [site, setSite] = useState(() => LS.get("sd_site", DEF_SITE));
+  const [cars, setCars] = useState(() => LS.get("sd_cars", DEF_CARS));
+  const [books, setBooks] = useState(() => LS.get("sd_books", DEF_BOOKS));
+  const [themeId, setThemeId] = useState(() => LS.get("sd_theme", "gold"));
+  const [customTheme, setCustomTheme] = useState(() => LS.get("sd_custom_theme", null));
+  const T = customTheme?.active ? customTheme : (THEMES[themeId] || THEMES.gold);
+
+  const saveSite = p => { const n={...site,...p}; setSite(n); LS.set("sd_site",n); };
+  const saveCars = c => { setCars(c); LS.set("sd_cars",c); };
+  const saveBooks = b => { setBooks(b); LS.set("sd_books",b); };
+  const applyTheme = id => { setThemeId(id); LS.set("sd_theme",id); setCustomTheme(null); LS.set("sd_custom_theme",null); };
+  const applyCustom = ct => { setCustomTheme({...ct,active:true}); LS.set("sd_custom_theme",{...ct,active:true}); };
+
+  useEffect(() => { const a = LS.get("sd_auth",false); if(a) setView("website"); }, []);
+
+  if(view==="login") return <Login onSuccess={()=>{ LS.set("sd_auth",true); setView("website"); }} />;
+  if(view==="admin") return <Admin T={T} site={site} saveSite={saveSite} cars={cars} saveCars={saveCars} books={books} saveBooks={saveBooks} themeId={themeId} applyTheme={applyTheme} applyCustom={applyCustom} customTheme={customTheme} onBack={()=>setView("website")} />;
+  return <Website T={T} site={site} cars={cars} saveCars={saveCars} books={books} saveBooks={saveBooks} onAdmin={()=>setView("admin")} />;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  LOGIN SCREEN
+// ═══════════════════════════════════════════════════════════════
+function Login({ onSuccess }) {
+  const [email, setEmail] = useState("");
+  const [pass, setPass] = useState("");
+  const [err, setErr] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [showPass, setShowPass] = useState(false);
+
+  const doLogin = () => {
+    setErr(""); setLoading(true);
+    setTimeout(() => {
+      const saved = LS.get("sd_admin", DEF_ADMIN);
+      if(email===saved.email && pass===saved.password) { onSuccess(); }
+      else { setErr("❌ Email ya password ghalat hai"); setLoading(false); }
+    }, 900);
+  };
+
+  return (
+    <div style={{ minHeight:"100vh", background:"#080c10", display:"flex", alignItems:"center", justifyContent:"center", fontFamily:"'Georgia',serif", padding:20 }}>
+      <style>{`@keyframes fadeUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}} @keyframes spin{to{transform:rotate(360deg)}}`}</style>
+      <div style={{ width:"100%", maxWidth:420, animation:"fadeUp .6s ease" }}>
+        {/* Logo */}
+        <div style={{ textAlign:"center", marginBottom:36 }}>
+          <div style={{ fontSize:52, marginBottom:12 }}>🚗</div>
+          <div style={{ fontSize:26, fontWeight:700, color:"#c9a84c", letterSpacing:1 }}>Sarah Drive</div>
+          <div style={{ color:"#555", fontSize:12, letterSpacing:3, marginTop:4 }}>ADMIN PORTAL</div>
+        </div>
+
+        {/* Card */}
+        <div style={{ background:"#0d1117", border:"1px solid rgba(201,168,76,0.15)", borderRadius:22, padding:36 }}>
+          <div style={{ fontSize:20, fontWeight:700, color:"#e8dfc8", marginBottom:6, textAlign:"center" }}>Khush Aamdeed 👋</div>
+          <div style={{ color:"#555", fontSize:13, textAlign:"center", marginBottom:28 }}>Apna admin account login karein</div>
+
+          <div style={{ marginBottom:18 }}>
+            <label style={{ color:"#888", fontSize:11, fontWeight:700, display:"block", marginBottom:7, letterSpacing:1, textTransform:"uppercase" }}>Gmail / Email</label>
+            <input value={email} onChange={e=>setEmail(e.target.value)} type="email" placeholder="admin@sarahdrive.pk"
+              onKeyDown={e=>e.key==="Enter"&&doLogin()}
+              style={{ width:"100%", background:"#080c10", border:`1px solid ${email?"rgba(201,168,76,0.4)":"#1e1e1e"}`, borderRadius:11, padding:"13px 16px", color:"#e8dfc8", fontSize:15, boxSizing:"border-box", outline:"none", fontFamily:"inherit" }} />
+          </div>
+
+          <div style={{ marginBottom:24 }}>
+            <label style={{ color:"#888", fontSize:11, fontWeight:700, display:"block", marginBottom:7, letterSpacing:1, textTransform:"uppercase" }}>Password</label>
+            <div style={{ position:"relative" }}>
+              <input value={pass} onChange={e=>setPass(e.target.value)} type={showPass?"text":"password"} placeholder="••••••••"
+                onKeyDown={e=>e.key==="Enter"&&doLogin()}
+                style={{ width:"100%", background:"#080c10", border:`1px solid ${pass?"rgba(201,168,76,0.4)":"#1e1e1e"}`, borderRadius:11, padding:"13px 46px 13px 16px", color:"#e8dfc8", fontSize:15, boxSizing:"border-box", outline:"none", fontFamily:"inherit" }} />
+              <button onClick={()=>setShowPass(!showPass)} style={{ position:"absolute", right:14, top:"50%", transform:"translateY(-50%)", background:"none", border:"none", color:"#555", cursor:"pointer", fontSize:16 }}>{showPass?"👁️":"🙈"}</button>
+            </div>
+          </div>
+
+          {err && <div style={{ background:"rgba(239,68,68,0.1)", border:"1px solid rgba(239,68,68,0.3)", borderRadius:10, padding:"10px 14px", color:"#f87171", fontSize:13, marginBottom:18, textAlign:"center" }}>{err}</div>}
+
+          <button onClick={doLogin} disabled={loading} style={{ width:"100%", background:"linear-gradient(135deg,#c9a84c,#9a6820)", border:"none", color:"#000", padding:"15px", borderRadius:12, cursor:"pointer", fontWeight:800, fontSize:16, fontFamily:"inherit", display:"flex", alignItems:"center", justifyContent:"center", gap:10, opacity:loading?0.8:1 }}>
+            {loading ? <><div style={{ width:18,height:18,border:"2px solid rgba(0,0,0,0.3)",borderTop:"2px solid #000",borderRadius:"50%",animation:"spin 1s linear infinite" }} />Logging in...</> : "🔐 Login Karein"}
+          </button>
+
+          <div style={{ marginTop:20, background:"rgba(201,168,76,0.05)", border:"1px solid rgba(201,168,76,0.1)", borderRadius:12, padding:"12px 16px" }}>
+            <div style={{ color:"#666", fontSize:12, marginBottom:4 }}>Default Credentials:</div>
+            <div style={{ color:"#888", fontSize:12, fontFamily:"monospace" }}>📧 admin@sarahdrive.pk</div>
+            <div style={{ color:"#888", fontSize:12, fontFamily:"monospace" }}>🔑 admin123</div>
+            <div style={{ color:"#555", fontSize:11, marginTop:6 }}>Settings mein change kar saktay hain</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  WEBSITE
+// ═══════════════════════════════════════════════════════════════
+function Website({ T, site, cars, saveCars, books, saveBooks, onAdmin }) {
+  const [page, setPage] = useState("home");
+  const [sel, setSel] = useState(null);
+  const [step, setStep] = useState(1);
+  const [form, setForm] = useState({name:"",phone:"",from:"",to:""});
+  const [pay, setPay] = useState(null);
+  const [payStep, setPayStep] = useState("choose");
+  const [card, setCard] = useState({num:"",exp:"",cvv:"",holder:""});
+  const [mob, setMob] = useState("");
+  const [filter, setFilter] = useState("All");
+  const A = T.accent;
+  const rgb = hexToRgb(A);
+
+  useEffect(() => { Pixel.page(); }, [page]);
+
+  const avail = cars.filter(c=>c.status==="Available");
+  const filtered = filter==="All" ? avail : avail.filter(c=>c.type===filter);
+  const days = form.from&&form.to ? Math.max(1,Math.ceil((new Date(form.to)-new Date(form.from))/86400000)) : 1;
+  const total = sel ? sel.price*days : 0;
+
+  const openBook = car => { setSel(car); setStep(1); setPay(null); setPayStep("choose"); setPage("book"); Pixel.view(car); };
+
+  const doPay = () => {
+    setPayStep("processing");
+    setTimeout(() => {
+      const nb = {id:Date.now(),customer:form.name,car:sel.name,from:form.from,to:form.to,days,total,status:"Pending",phone:form.phone,payment:pay};
+      saveBooks([...books,nb]);
+      Pixel.purchase(sel,total);
+      setPayStep("done");
+      setTimeout(()=>setStep(3),80);
+    }, 2200);
+  };
+
+  const isDark = T.bg.startsWith("#0")||T.bg.startsWith("#1")||T.bg.startsWith("#f8")==false;
+
+  return (
+    <div style={{ fontFamily:T.font, background:T.bg, minHeight:"100vh", color:T.text }}>
+      <style>{`
+        @keyframes fadeUp{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:translateY(0)}}
+        @keyframes spin{to{transform:rotate(360deg)}}
+        .wcc:hover{transform:translateY(-5px)!important;border-color:${A}!important}
+        .wcc{transition:transform .25s,border-color .25s}
+        .wnb:hover{color:${A}!important}
+      `}</style>
+
+      {site.announcementOn && site.announcement && (
+        <div style={{ background:A, color:"#000", textAlign:"center", padding:"8px 16px", fontSize:13, fontWeight:700 }}>{site.announcement}</div>
+      )}
+
+      {/* NAV */}
+      <nav style={{ position:"sticky",top:0,zIndex:100,background:T.navBg,backdropFilter:"blur(20px)",borderBottom:`1px solid ${T.border}`,padding:"0 28px",height:66,display:"flex",alignItems:"center",justifyContent:"space-between" }}>
+        <div onClick={()=>setPage("home")} style={{ cursor:"pointer",display:"flex",alignItems:"center",gap:10 }}>
+          <span style={{ fontSize:26 }}>{site.logo}</span>
+          <div>
+            <div style={{ fontSize:20,fontWeight:700,color:A,letterSpacing:1 }}>{site.businessName}</div>
+            <div style={{ fontSize:9,color:T.textMuted,letterSpacing:3 }}>{site.tagline.toUpperCase()}</div>
+          </div>
+        </div>
+        <div style={{ display:"flex",alignItems:"center",gap:2 }}>
+          {[["home","Home"],["cars","Cars"],["about","Contact"]].map(([p,l])=>(
+            <button key={p} className="wnb" onClick={()=>setPage(p)} style={{ background:"none",border:"none",color:page===p?A:T.textMuted,padding:"8px 16px",cursor:"pointer",fontSize:14,fontFamily:"inherit",borderBottom:page===p?`2px solid ${A}`:"2px solid transparent",transition:"color .2s" }}>{l}</button>
+          ))}
+          <button onClick={onAdmin} style={{ marginLeft:12,background:"transparent",border:`1px solid ${A}`,color:A,padding:"7px 16px",borderRadius:8,cursor:"pointer",fontWeight:700,fontSize:12 }}>⚙️ Admin</button>
+        </div>
+      </nav>
+
+      {/* HOME */}
+      {page==="home" && (
+        <>
+          <div style={{ minHeight:"86vh",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",textAlign:"center",padding:"70px 24px",background:`radial-gradient(ellipse 80% 60% at 50% 0%,rgba(${rgb},0.08) 0%,transparent 70%)`,animation:"fadeUp .7s ease" }}>
+            {site.heroBadge && <div style={{ display:"inline-block",background:`rgba(${rgb},0.08)`,border:`1px solid rgba(${rgb},0.25)`,borderRadius:30,padding:"6px 20px",marginBottom:28,fontSize:12,color:A,letterSpacing:1 }}>{site.heroBadge}</div>}
+            <h1 style={{ fontSize:"clamp(34px,5.5vw,68px)",fontWeight:400,lineHeight:1.1,marginBottom:22,color:T.text }}>
+              {site.heroTitle}<br/><span style={{ color:A,fontStyle:"italic" }}>{site.heroHighlight}</span>
+            </h1>
+            <p style={{ fontSize:17,color:T.textMuted,maxWidth:460,margin:"0 auto 36px",lineHeight:1.8 }}>{site.heroSub}</p>
+            <div style={{ display:"flex",gap:14,justifyContent:"center",flexWrap:"wrap" }}>
+              <button onClick={()=>setPage("cars")} style={{ background:T.accentGrad,border:"none",color:"#000",padding:"15px 34px",borderRadius:10,cursor:"pointer",fontWeight:700,fontSize:15,fontFamily:"inherit" }}>{site.btn1}</button>
+              <button onClick={()=>setPage("about")} style={{ background:`rgba(${rgb},0.06)`,border:`1px solid ${T.border}`,color:T.text,padding:"15px 34px",borderRadius:10,cursor:"pointer",fontSize:15,fontFamily:"inherit" }}>{site.btn2}</button>
+            </div>
+          </div>
+
+          <div style={{ background:T.sectionBg,borderTop:`1px solid ${T.border}`,borderBottom:`1px solid ${T.border}`,padding:"34px 24px",display:"flex",justifyContent:"center",gap:"clamp(28px,6vw,72px)",flexWrap:"wrap" }}>
+            {site.stats.map((s,i)=>(
+              <div key={i} style={{ textAlign:"center" }}>
+                <div style={{ fontSize:28,fontWeight:700,color:A }}>{s.n}</div>
+                <div style={{ color:T.textMuted,fontSize:13,marginTop:4 }}>{s.l}</div>
+              </div>
+            ))}
+          </div>
+
+          <div style={{ padding:"56px 24px",maxWidth:1200,margin:"0 auto" }}>
+            <div style={{ textAlign:"center",marginBottom:44 }}>
+              <div style={{ color:A,fontSize:11,letterSpacing:3,marginBottom:10 }}>OUR FLEET</div>
+              <h2 style={{ fontSize:32,fontWeight:400,color:T.text }}>Featured Cars</h2>
+            </div>
+            <div style={{ display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))",gap:22 }}>
+              {avail.slice(0,3).map(c=><WCar key={c.id} car={c} T={T} onBook={openBook}/>)}
+            </div>
+            <div style={{ textAlign:"center",marginTop:36 }}>
+              <button onClick={()=>setPage("cars")} style={{ background:"none",border:`1px solid ${A}`,color:A,padding:"12px 28px",borderRadius:8,cursor:"pointer",fontSize:14,fontFamily:"inherit" }}>Poori Fleet →</button>
+            </div>
+          </div>
+
+          <div style={{ background:T.sectionBg,padding:"56px 24px",borderTop:`1px solid ${T.border}` }}>
+            <div style={{ textAlign:"center",marginBottom:38 }}>
+              <div style={{ color:A,fontSize:11,letterSpacing:3,marginBottom:10 }}>WHY CHOOSE US</div>
+              <h2 style={{ fontSize:32,fontWeight:400,color:T.text }}>{site.whyTitle}</h2>
+            </div>
+            <div style={{ display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(190px,1fr))",gap:18,maxWidth:860,margin:"0 auto" }}>
+              {site.why.map((w,i)=>(
+                <div key={i} style={{ background:`rgba(${rgb},0.04)`,border:`1px solid rgba(${rgb},0.12)`,borderRadius:16,padding:22,textAlign:"center" }}>
+                  <div style={{ fontSize:30,marginBottom:10 }}>{w.i}</div>
+                  <div style={{ fontWeight:700,color:T.text,marginBottom:6 }}>{w.t}</div>
+                  <div style={{ color:T.textMuted,fontSize:13 }}>{w.d}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* CARS */}
+      {page==="cars" && (
+        <div style={{ padding:"48px 24px",maxWidth:1200,margin:"0 auto" }}>
+          <div style={{ marginBottom:36 }}>
+            <div style={{ color:A,fontSize:11,letterSpacing:3,marginBottom:8 }}>OUR FLEET</div>
+            <h2 style={{ fontSize:32,fontWeight:400,color:T.text,margin:0 }}>Saari Cars</h2>
+          </div>
+          <div style={{ display:"flex",gap:8,marginBottom:28,flexWrap:"wrap" }}>
+            {["All","Sedan","SUV","4x4","Luxury","Van"].map(f=>(
+              <button key={f} onClick={()=>setFilter(f)} style={{ background:filter===f?A:`rgba(${rgb},0.06)`,border:`1px solid ${filter===f?A:`rgba(${rgb},0.2)`}`,color:filter===f?"#000":T.textMuted,padding:"7px 16px",borderRadius:20,cursor:"pointer",fontFamily:"inherit",fontSize:13,fontWeight:filter===f?700:400 }}>{f}</button>
+            ))}
+          </div>
+          <div style={{ display:"grid",gridTemplateColumns:"repeat(auto-fill,minmax(280px,1fr))",gap:22 }}>
+            {filtered.map(c=><WCar key={c.id} car={c} T={T} onBook={openBook}/>)}
+          </div>
+        </div>
+      )}
+
+      {/* BOOKING */}
+      {page==="book" && sel && (
+        <div style={{ padding:"48px 24px",maxWidth:640,margin:"0 auto" }}>
+          <button onClick={()=>setPage("cars")} style={{ background:"none",border:"none",color:A,cursor:"pointer",fontSize:14,marginBottom:24,fontFamily:"inherit" }}>← Wapas</button>
+          <div style={{ display:"flex",alignItems:"center",marginBottom:30 }}>
+            {[["1","Details"],["2","Payment"],["3","Done"]].map(([n,l],i)=>(
+              <div key={n} style={{ display:"flex",alignItems:"center",flex:i<2?1:"none" }}>
+                <div style={{ textAlign:"center" }}>
+                  <div style={{ width:34,height:34,borderRadius:"50%",background:step>=i+1?A:`rgba(${rgb},0.1)`,border:`2px solid ${step>=i+1?A:"#2a2520"}`,display:"flex",alignItems:"center",justifyContent:"center",fontWeight:700,color:step>=i+1?"#000":T.textMuted,fontSize:14 }}>{n}</div>
+                  <div style={{ fontSize:11,color:step>=i+1?A:T.textMuted,marginTop:4 }}>{l}</div>
+                </div>
+                {i<2&&<div style={{ flex:1,height:2,background:step>i+1?A:"#1a1a1a",margin:"0 8px",marginBottom:18 }}/>}
+              </div>
+            ))}
+          </div>
+          <div style={{ background:T.cardBg,border:`1px solid ${T.border}`,borderRadius:20,overflow:"hidden" }}>
+            <div style={{ background:`radial-gradient(ellipse at 50% 40%,${sel.col} 0%,${T.bg} 100%)`,padding:28,textAlign:"center",borderBottom:`1px solid ${T.border}` }}>
+              <div style={{ fontSize:60 }}>{sel.img}</div>
+              <div style={{ fontSize:20,fontWeight:700,color:T.text,marginTop:8 }}>{sel.name}</div>
+              <div style={{ color:A,fontSize:16,fontWeight:700 }}>Rs. {sel.price.toLocaleString()}/din</div>
+            </div>
+            <div style={{ padding:26 }}>
+              {step===1 && (
+                <div style={{ display:"flex",flexDirection:"column",gap:16 }}>
+                  <h3 style={{ color:T.text,fontWeight:400,margin:"0 0 4px",fontSize:19 }}>Apni Details Bharein</h3>
+                  {[["Naam","name","text","Ali Hassan"],["Phone","phone","tel","0300-0000000"],["Pickup Tarikh","from","date",""],["Wapsi Tarikh","to","date",""]].map(([l,k,t,ph])=>(
+                    <div key={k}>
+                      <label style={{ color:T.textMuted,fontSize:11,fontWeight:700,display:"block",marginBottom:5,letterSpacing:1,textTransform:"uppercase" }}>{l}</label>
+                      <input type={t} placeholder={ph} value={form[k]} onChange={e=>setForm({...form,[k]:e.target.value})}
+                        style={{ width:"100%",background:T.bg,border:`1px solid ${form[k]?`rgba(${rgb},0.4)`:T.border}`,borderRadius:10,padding:"12px 14px",color:T.text,fontSize:14,boxSizing:"border-box",outline:"none",fontFamily:"inherit" }}/>
+                    </div>
+                  ))}
+                  {form.from&&form.to&&<div style={{ background:`rgba(${rgb},0.07)`,border:`1px solid rgba(${rgb},0.2)`,borderRadius:12,padding:14,display:"flex",justifyContent:"space-between" }}>
+                    <span style={{ color:T.textMuted }}>Kul ({days} din)</span>
+                    <span style={{ fontWeight:800,color:A,fontSize:17 }}>Rs. {total.toLocaleString()}</span>
+                  </div>}
+                  <button onClick={()=>{ if(form.name&&form.phone&&form.from&&form.to){ setStep(2); Pixel.checkout(sel); }}} style={{ background:T.accentGrad,border:"none",color:"#000",padding:15,borderRadius:12,cursor:"pointer",fontWeight:800,fontSize:16,fontFamily:"inherit" }}>Payment →</button>
+                </div>
+              )}
+              {step===2 && (
+                <div>
+                  <h3 style={{ color:T.text,fontWeight:400,margin:"0 0 14px",fontSize:19 }}>Payment Method</h3>
+                  <div style={{ background:`rgba(${rgb},0.07)`,border:`1px solid rgba(${rgb},0.2)`,borderRadius:12,padding:"12px 16px",marginBottom:20,display:"flex",justifyContent:"space-between" }}>
+                    <span style={{ color:T.textMuted }}>Total</span>
+                    <span style={{ fontWeight:800,color:A,fontSize:18 }}>Rs. {total.toLocaleString()}</span>
+                  </div>
+                  {payStep==="choose" && (
+                    <div style={{ display:"flex",flexDirection:"column",gap:12 }}>
+                      {[{id:"jazzcash",icon:"📱",label:"JazzCash",desc:"Mobile Account",clr:"#e8001b"},{id:"easypaisa",icon:"💚",label:"EasyPaisa",desc:"EasyPaisa Wallet",clr:"#4caf50"},{id:"card",icon:"💳",label:"Debit / Credit Card",desc:"Visa · Mastercard",clr:"#3b82f6"}].map(opt=>(
+                        <div key={opt.id} onClick={()=>setPay(opt.id)} style={{ background:pay===opt.id?`rgba(${rgb},0.08)`:T.bg,border:`2px solid ${pay===opt.id?A:T.border}`,borderRadius:14,padding:16,cursor:"pointer",display:"flex",alignItems:"center",gap:14,transition:"all .2s" }}>
+                          <div style={{ width:44,height:44,background:`${opt.clr}18`,borderRadius:12,display:"flex",alignItems:"center",justifyContent:"center",fontSize:22 }}>{opt.icon}</div>
+                          <div style={{ flex:1 }}><div style={{ fontWeight:700,color:T.text }}>{opt.label}</div><div style={{ color:T.textMuted,fontSize:12 }}>{opt.desc}</div></div>
+                          <div style={{ width:18,height:18,borderRadius:"50%",border:`2px solid ${pay===opt.id?A:"#333"}`,display:"flex",alignItems:"center",justifyContent:"center" }}>
+                            {pay===opt.id&&<div style={{ width:9,height:9,borderRadius:"50%",background:A }}/>}
+                          </div>
+                        </div>
+                      ))}
+                      {pay==="card" && (
+                        <div style={{ background:T.bg,border:`1px solid ${T.border}`,borderRadius:14,padding:18,display:"grid",gridTemplateColumns:"1fr 1fr",gap:12 }}>
+                          {[["Card Number","num","1234 5678 9012 3456","1/-1"],["Card Holder","holder","Ali Hassan","1/-1"],["Expiry","exp","MM/YY","auto"],["CVV","cvv","123","auto"]].map(([l,k,ph,col])=>(
+                            <div key={k} style={{ gridColumn:col }}>
+                              <label style={{ color:T.textMuted,fontSize:10,letterSpacing:1,display:"block",marginBottom:5,textTransform:"uppercase" }}>{l}</label>
+                              <input placeholder={ph} value={card[k]} onChange={e=>setCard({...card,[k]:e.target.value})} type={k==="cvv"?"password":"text"}
+                                style={{ width:"100%",background:T.cardBg,border:`1px solid ${T.border}`,borderRadius:8,padding:"10px 12px",color:T.text,fontSize:13,boxSizing:"border-box",outline:"none",fontFamily:"monospace" }}/>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {(pay==="jazzcash"||pay==="easypaisa") && (
+                        <div style={{ background:T.bg,border:`1px solid ${T.border}`,borderRadius:14,padding:18 }}>
+                          <label style={{ color:T.textMuted,fontSize:10,letterSpacing:1,display:"block",marginBottom:8,textTransform:"uppercase" }}>{pay==="jazzcash"?"JazzCash":"EasyPaisa"} Number</label>
+                          <input type="tel" placeholder="0300-0000000" value={mob} onChange={e=>setMob(e.target.value)}
+                            style={{ width:"100%",background:T.cardBg,border:`1px solid ${T.border}`,borderRadius:8,padding:"12px 14px",color:T.text,fontSize:14,boxSizing:"border-box",outline:"none",fontFamily:"monospace" }}/>
+                          <div style={{ color:T.textMuted,fontSize:12,marginTop:8 }}>⚡ App par notification aayega</div>
+                        </div>
+                      )}
+                      {pay && <button onClick={doPay} style={{ background:T.accentGrad,border:"none",color:"#000",padding:16,borderRadius:12,cursor:"pointer",fontWeight:800,fontSize:16,fontFamily:"inherit",marginTop:6 }}>🔒 Rs. {total.toLocaleString()} Pay Karo</button>}
+                    </div>
+                  )}
+                  {payStep==="processing" && <div style={{ textAlign:"center",padding:"40px 0" }}>
+                    <div style={{ width:56,height:56,border:`3px solid rgba(${rgb},0.2)`,borderTop:`3px solid ${A}`,borderRadius:"50%",margin:"0 auto 18px",animation:"spin 1s linear infinite" }}/>
+                    <div style={{ color:T.text,fontSize:17 }}>Processing...</div>
+                  </div>}
+                </div>
+              )}
+              {step===3 && (
+                <div style={{ textAlign:"center",padding:"16px 0" }}>
+                  <div style={{ width:72,height:72,background:"rgba(34,197,94,0.12)",border:"2px solid #22c55e",borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",fontSize:36,margin:"0 auto 20px" }}>✓</div>
+                  <h3 style={{ color:"#22c55e",fontSize:22,fontWeight:700,marginBottom:6 }}>Payment Successful!</h3>
+                  <p style={{ color:T.textMuted,fontSize:13 }}>Booking confirm — {form.phone} par message aayega</p>
+                  <div style={{ background:`rgba(${rgb},0.07)`,border:`1px solid rgba(${rgb},0.2)`,borderRadius:14,padding:18,margin:"20px 0",textAlign:"left" }}>
+                    {[["Car",sel.name],["Pickup",form.from],["Wapsi",form.to],["Days",days],["Total",`Rs. ${total.toLocaleString()}`],["Payment",pay?.toUpperCase()]].map(([k,v])=>(
+                      <div key={k} style={{ display:"flex",justifyContent:"space-between",padding:"7px 0",borderBottom:`1px solid ${T.border}` }}>
+                        <span style={{ color:T.textMuted,fontSize:13 }}>{k}</span>
+                        <span style={{ fontWeight:700,color:T.text,fontSize:13 }}>{v}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <button onClick={()=>{setPage("home");setStep(1);setPay(null);setPayStep("choose");setForm({name:"",phone:"",from:"",to:""});}} style={{ background:T.accentGrad,border:"none",color:"#000",padding:"13px 28px",borderRadius:10,cursor:"pointer",fontWeight:800,fontFamily:"inherit" }}>🏠 Home</button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ABOUT */}
+      {page==="about" && (
+        <div style={{ maxWidth:680,margin:"0 auto",padding:"60px 24px",textAlign:"center" }}>
+          <div style={{ color:A,fontSize:11,letterSpacing:3,marginBottom:10 }}>CONTACT US</div>
+          <h2 style={{ fontSize:32,fontWeight:400,color:T.text,marginBottom:16 }}>{site.businessName}</h2>
+          <div style={{ background:T.cardBg,border:`1px solid ${T.border}`,borderRadius:20,padding:28,textAlign:"left" }}>
+            {[["📱","Phone / WhatsApp",site.phone],["📧","Email",site.email],["📍","Address",site.address]].map(([i,l,v])=>(
+              <div key={l} style={{ display:"flex",gap:14,alignItems:"center",padding:"13px 0",borderBottom:`1px solid ${T.border}` }}>
+                <span style={{ fontSize:20 }}>{i}</span>
+                <div><div style={{ color:T.textMuted,fontSize:11 }}>{l}</div><div style={{ color:T.text,fontWeight:600 }}>{v}</div></div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <footer style={{ background:T.sectionBg,borderTop:`1px solid ${T.border}`,padding:22,textAlign:"center",color:T.textMuted,fontSize:13 }}>{site.footerText}</footer>
+    </div>
+  );
+}
+
+function WCar({ car, T, onBook }) {
+  const A = T.accent; const rgb = hexToRgb(A);
+  return (
+    <div className="wcc" style={{ background:T.cardBg,border:`1px solid ${T.border}`,borderRadius:20,overflow:"hidden" }}>
+      <div style={{ background:`radial-gradient(ellipse at 50% 40%,${car.col} 0%,${T.bg} 100%)`,height:150,display:"flex",alignItems:"center",justifyContent:"center",fontSize:64 }}>{car.img}</div>
+      <div style={{ padding:18 }}>
+        <div style={{ display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:10 }}>
+          <div><div style={{ fontWeight:700,fontSize:16,color:T.text }}>{car.name}</div><div style={{ color:T.textMuted,fontSize:12 }}>{car.type}</div></div>
+          <span style={{ background:car.status==="Available"?"rgba(34,197,94,0.1)":"rgba(239,68,68,0.1)",color:car.status==="Available"?"#4ade80":"#f87171",padding:"3px 9px",borderRadius:20,fontSize:10,fontWeight:700 }}>{car.status}</span>
+        </div>
+        <div style={{ display:"flex",gap:14,color:T.textMuted,fontSize:12,marginBottom:14 }}><span>👥 {car.seats}</span><span>⛽ {car.fuel}</span></div>
+        <div style={{ display:"flex",justifyContent:"space-between",alignItems:"center" }}>
+          <div><span style={{ color:A,fontSize:18,fontWeight:800 }}>Rs. {car.price.toLocaleString()}</span><span style={{ color:T.textMuted,fontSize:11 }}>/din</span></div>
+          {car.status==="Available"&&<button onClick={()=>onBook(car)} style={{ background:T.accentGrad,border:"none",color:"#000",padding:"9px 16px",borderRadius:8,cursor:"pointer",fontWeight:700,fontSize:13 }}>Book Karo</button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  ADMIN DASHBOARD
+// ═══════════════════════════════════════════════════════════════
+function Admin({ T, site, saveSite, cars, saveCars, books, saveBooks, themeId, applyTheme, applyCustom, customTheme, onBack }) {
+  const [pg, setPg] = useState("dashboard");
+  const [showAddCar, setShowAddCar] = useState(false);
+  const [newCar, setNewCar] = useState({name:"",type:"Sedan",price:"",seats:"5",fuel:"Petrol"});
+  const [flash, setFlash] = useState("");
+  const [pxCfg, setPxCfg] = useState(()=>LS.get("sd_pixels",{metaId:"",tiktokId:"",googleId:"",snapId:"",metaOn:true,tiktokOn:true,googleOn:true,snapOn:true}));
+  const [dbCfg, setDbCfg] = useState(()=>LS.get("sd_db",{provider:"supabase",url:"",key:"",fbKey:"",fbProj:"",mongo:""}));
+  const [dbStatus, setDbStatus] = useState(()=>LS.get("sd_dbstatus","disconnected"));
+  const [dbTesting, setDbTesting] = useState(false);
+  const [adminCreds, setAdminCreds] = useState(()=>LS.get("sd_admin",DEF_ADMIN));
+  const [cTheme, setCTheme] = useState(customTheme || { bg:"#080c10",cardBg:"#0d1117",sectionBg:"#0c1015",text:"#e8e0d0",textMuted:"#6a6050",accent:"#c9a84c",navBg:"rgba(8,12,16,0.97)",border:"rgba(201,168,76,0.15)",accentGrad:"",font:"'Georgia',serif",name:"Custom",id:"custom",preview:"#c9a84c",active:false });
+  const G = "#c9a84c";
+
+  const ok = (msg="✅ Save Ho Gaya!") => { setFlash(msg); setTimeout(()=>setFlash(""),2200); };
+
+  const savePx = cfg => { setPxCfg(cfg); LS.set("sd_pixels",cfg); };
+  const saveDb = cfg => { setDbCfg(cfg); LS.set("sd_db",cfg); };
+
+  const testDb = () => {
+    setDbTesting(true);
+    setTimeout(() => {
+      const valid = dbCfg.provider==="supabase"?(dbCfg.url&&dbCfg.key):dbCfg.provider==="firebase"?(dbCfg.fbKey&&dbCfg.fbProj):dbCfg.mongo;
+      const s = valid?"connected":"error";
+      setDbStatus(s); LS.set("sd_dbstatus",s); setDbTesting(false);
+    },2000);
+  };
+
+  const addCar = () => {
+    if(!newCar.name||!newCar.price) return;
+    const emo={Sedan:"🚗",SUV:"🚙","4x4":"🛻",Luxury:"🏎️",Van:"🚐"};
+    saveCars([...cars,{id:Date.now(),...newCar,price:+newCar.price,seats:+newCar.seats,img:emo[newCar.type]||"🚗",status:"Available",col:"#0d1b2a"}]);
+    setNewCar({name:"",type:"Sedan",price:"",seats:"5",fuel:"Petrol"}); setShowAddCar(false);
+  };
+
+  const PAGES = [["dashboard","📊","Dashboard"],["homepage","🖊️","Homepage"],["cars","🚗","Cars"],["bookings","📋","Bookings"],["themes","🎨","Themes"],["pixels","📡","Pixels"],["database","🗄️","Database"],["settings","⚙️","Settings"]];
+
+  return (
+    <div style={{ display:"flex",minHeight:"100vh",fontFamily:"'Segoe UI',sans-serif",background:"#f0f3f8" }}>
+      <style>{`.anv:hover{background:rgba(201,168,76,0.1)!important;color:#c9a84c!important} .ainp:focus{border-color:#c9a84c!important;outline:none!important}`}</style>
+
+      {/* SIDEBAR */}
+      <div style={{ width:220,background:"#080c10",position:"fixed",top:0,left:0,bottom:0,zIndex:10,display:"flex",flexDirection:"column" }}>
+        <div style={{ padding:"20px 16px",borderBottom:"1px solid #141a20" }}>
+          <div style={{ fontSize:17,fontWeight:700,color:G,fontFamily:"Georgia,serif" }}>{site.businessName}</div>
+          <div style={{ fontSize:9,color:"#333",letterSpacing:2,marginTop:2 }}>ADMIN PANEL</div>
+          <div style={{ marginTop:10,display:"inline-flex",alignItems:"center",gap:6,background:dbStatus==="connected"?"rgba(34,197,94,0.1)":"rgba(100,100,100,0.08)",borderRadius:20,padding:"4px 10px",fontSize:10 }}>
+            <div style={{ width:6,height:6,borderRadius:"50%",background:dbStatus==="connected"?"#22c55e":"#555" }}/>
+            <span style={{ color:dbStatus==="connected"?"#22c55e":"#777" }}>{dbStatus==="connected"?"DB Connected":"No Database"}</span>
+          </div>
+        </div>
+        <nav style={{ padding:"12px 8px",flex:1,overflowY:"auto" }}>
+          {PAGES.map(([k,i,l])=>(
+            <button key={k} className="anv" onClick={()=>setPg(k)} style={{ width:"100%",display:"flex",alignItems:"center",gap:10,padding:"11px 12px",border:"none",borderRadius:10,cursor:"pointer",marginBottom:2,background:pg===k?"rgba(201,168,76,0.12)":"transparent",color:pg===k?G:"#556",fontWeight:pg===k?700:400,fontSize:13,textAlign:"left",borderLeft:pg===k?`3px solid ${G}`:"3px solid transparent",transition:"all .15s" }}>
+              {i} {l}
+            </button>
+          ))}
+        </nav>
+        <div style={{ padding:12,borderTop:"1px solid #111" }}>
+          <button onClick={()=>{ LS.set("sd_auth",false); window.location.reload(); }} style={{ width:"100%",background:"rgba(239,68,68,0.08)",border:"1px solid rgba(239,68,68,0.15)",color:"#ef4444",padding:"9px",borderRadius:9,cursor:"pointer",fontWeight:600,fontSize:12,marginBottom:8 }}>🚪 Logout</button>
+          <button onClick={onBack} style={{ width:"100%",background:"rgba(201,168,76,0.06)",border:`1px solid rgba(201,168,76,0.15)`,color:G,padding:"9px",borderRadius:9,cursor:"pointer",fontWeight:600,fontSize:12 }}>🌐 Website Dekho</button>
+        </div>
+      </div>
+
+      {/* MAIN */}
+      <div style={{ marginLeft:220,flex:1,padding:"26px 28px" }}>
+        <div style={{ display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:24 }}>
+          <div>
+            <h1 style={{ fontSize:21,fontWeight:800,color:"#111",margin:0 }}>{PAGES.find(p=>p[0]===pg)?.[2]}</h1>
+            <p style={{ color:"#bbb",fontSize:12,margin:"3px 0 0" }}>Sarah Drive Admin</p>
+          </div>
+          {flash && <div style={{ background:"#f0fdf4",border:"1px solid #86efac",color:"#16a34a",padding:"9px 20px",borderRadius:10,fontWeight:700,fontSize:14 }}>{flash}</div>}
+          <div style={{ width:36,height:36,background:`linear-gradient(135deg,${G},#9a6820)`,borderRadius:"50%",display:"flex",alignItems:"center",justifyContent:"center",fontWeight:800,color:"#000",fontSize:15 }}>A</div>
+        </div>
+
+        {/* ─── DASHBOARD ─── */}
+        {pg==="dashboard" && (
+          <>
+            <div style={{ display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:16,marginBottom:20 }}>
+              {[["💰","Kamai",`Rs. ${books.reduce((s,b)=>b.status==="Completed"?s+b.total:s,0).toLocaleString()}`,"#22c55e","#f0fdf4"],["🚗","Available",cars.filter(c=>c.status==="Available").length,"#3b82f6","#eff6ff"],["📋","Bookings",books.length,"#8b5cf6","#f5f3ff"],["⏳","Pending",books.filter(b=>b.status==="Pending").length,"#f59e0b","#fffbeb"]].map(([i,l,v,c,bg])=>(
+                <div key={l} style={{ background:"#fff",borderRadius:14,padding:18,border:"1px solid #edf2f7",display:"flex",alignItems:"center",gap:12 }}>
+                  <div style={{ width:46,height:46,background:bg,borderRadius:12,display:"flex",alignItems:"center",justifyContent:"center",fontSize:20 }}>{i}</div>
+                  <div><div style={{ color:"#bbb",fontSize:11,fontWeight:600 }}>{l}</div><div style={{ fontSize:20,fontWeight:900,color:c }}>{v}</div></div>
+                </div>
+              ))}
+            </div>
+            <div style={{ display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:14,marginBottom:20 }}>
+              {[["🎨","Theme",THEMES[themeId]?.name||"Custom","#8b5cf6","themes"],["📡","Meta Pixel",pxCfg.metaId?"Active":"Not Set","#1877f2","pixels"],["📡","TikTok",pxCfg.tiktokId?"Active":"Not Set","#ee1d52","pixels"],["🗄️","Database",dbStatus==="connected"?"Connected":"Offline","#22c55e","database"]].map(([i,l,v,c,dest])=>(
+                <div key={l} onClick={()=>setPg(dest)} style={{ background:"#fff",borderRadius:14,padding:16,border:"1px solid #edf2f7",cursor:"pointer",display:"flex",alignItems:"center",gap:10 }}>
+                  <span style={{ fontSize:20 }}>{i}</span>
+                  <div><div style={{ fontSize:11,color:"#bbb",fontWeight:600 }}>{l}</div><div style={{ fontWeight:700,fontSize:13,color:c }}>{v}</div></div>
+                </div>
+              ))}
+            </div>
+            <div style={{ background:"#fff",borderRadius:18,padding:22,border:"1px solid #edf2f7" }}>
+              <div style={{ fontWeight:800,fontSize:16,marginBottom:16 }}>🕐 Recent Bookings</div>
+              <table style={{ width:"100%",borderCollapse:"collapse" }}>
+                <thead><tr style={{ borderBottom:"2px solid #f1f5f9" }}>{["Customer","Car","Payment","Amount","Status"].map(h=><th key={h} style={{ textAlign:"left",padding:"0 12px 10px",fontSize:11,color:"#bbb",fontWeight:700,textTransform:"uppercase" }}>{h}</th>)}</tr></thead>
+                <tbody>{books.slice(-5).reverse().map(b=>(
+                  <tr key={b.id} style={{ borderBottom:"1px solid #f8fafc" }}>
+                    <td style={{ padding:"12px",fontWeight:700,fontSize:13 }}>{b.customer}</td>
+                    <td style={{ padding:"12px",color:"#888",fontSize:12 }}>{b.car}</td>
+                    <td style={{ padding:"12px" }}><span style={{ background:"#f1f5f9",padding:"3px 9px",borderRadius:8,fontSize:11,fontWeight:600,color:"#555" }}>{b.payment}</span></td>
+                    <td style={{ padding:"12px",fontWeight:800 }}>Rs. {b.total.toLocaleString()}</td>
+                    <td style={{ padding:"12px" }}><span style={{ background:b.status==="Confirmed"?"#eff6ff":b.status==="Completed"?"#f0fdf4":"#fffbeb",color:b.status==="Confirmed"?"#3b82f6":b.status==="Completed"?"#22c55e":"#f59e0b",padding:"3px 10px",borderRadius:20,fontSize:11,fontWeight:700 }}>{b.status}</span></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          </>
+        )}
+
+        {/* ─── HOMEPAGE CMS ─── */}
+        {pg==="homepage" && (
+          <div style={{ display:"flex",flexDirection:"column",gap:18 }}>
+            <ASection title="🏷️ Brand" sub="Naam, logo, rang">
+              <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:14 }}>
+                <AField label="Business Name" value={site.businessName} onChange={v=>saveSite({businessName:v})}/>
+                <AField label="Tagline" value={site.tagline} onChange={v=>saveSite({tagline:v})}/>
+                <AField label="Logo Emoji" value={site.logo} onChange={v=>saveSite({logo:v})}/>
+              </div>
+              <div style={{ marginTop:14 }}>
+                <label style={ALbl}>Footer Text</label>
+                <input value={site.footerText} onChange={e=>saveSite({footerText:e.target.value})} className="ainp" style={{ ...AInp,width:"100%" }}/>
+              </div>
+              <ASaveBtn onClick={ok}/>
+            </ASection>
+
+            <ASection title="📢 Announcement Bar" sub="Website ke top par band/on">
+              <AToggle on={site.announcementOn} onChange={v=>saveSite({announcementOn:v})} label="Announcement Bar Active"/>
+              <div style={{ marginTop:14 }}><AField label="Announcement Text" value={site.announcement} onChange={v=>saveSite({announcement:v})}/></div>
+              <ASaveBtn onClick={ok}/>
+            </ASection>
+
+            <ASection title="🦸 Hero Section" sub="Homepage ka pehla bada section">
+              <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr",gap:14 }}>
+                <AField label="Badge Text" value={site.heroBadge} onChange={v=>saveSite({heroBadge:v})}/>
+                <AField label="Title (Line 1)" value={site.heroTitle} onChange={v=>saveSite({heroTitle:v})}/>
+                <AField label="Title Highlight (rang waala)" value={site.heroHighlight} onChange={v=>saveSite({heroHighlight:v})}/>
+                <AField label="Button 1" value={site.btn1} onChange={v=>saveSite({btn1:v})}/>
+                <AField label="Button 2" value={site.btn2} onChange={v=>saveSite({btn2:v})}/>
+              </div>
+              <div style={{ marginTop:14 }}>
+                <label style={ALbl}>Subtitle Paragraph</label>
+                <textarea value={site.heroSub} onChange={e=>saveSite({heroSub:e.target.value})} rows={3} style={{ ...AInp,width:"100%",resize:"vertical",fontFamily:"inherit" }}/>
+              </div>
+              <ASaveBtn onClick={ok}/>
+            </ASection>
+
+            <ASection title="📊 Stats Numbers" sub="Website par 4 bade numbers">
+              <div style={{ display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:12 }}>
+                {site.stats.map((s,i)=>(
+                  <div key={i} style={{ background:"#f8fafc",borderRadius:12,padding:14,border:"1px solid #edf2f7" }}>
+                    <div style={{ color:G,fontSize:22,fontWeight:700,textAlign:"center",marginBottom:10 }}>{s.n}</div>
+                    <AField label="Number" value={s.n} onChange={v=>{const ns=[...site.stats];ns[i]={...s,n:v};saveSite({stats:ns});}}/>
+                    <AField label="Label" value={s.l} onChange={v=>{const ns=[...site.stats];ns[i]={...s,l:v};saveSite({stats:ns});}}/>
+                  </div>
+                ))}
+              </div>
+              <ASaveBtn onClick={ok}/>
+            </ASection>
+
+            <ASection title="🏆 Why Us (4 Features)" sub="Feature boxes jo website par dikhti hain">
+              <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr",gap:14 }}>
+                {site.why.map((w,i)=>(
+                  <div key={i} style={{ background:"#f8fafc",borderRadius:14,padding:16,border:"1px solid #edf2f7" }}>
+                    <AField label="Icon (Emoji)" value={w.i} onChange={v=>{const nw=[...site.why];nw[i]={...w,i:v};saveSite({why:nw});}}/>
+                    <AField label="Title" value={w.t} onChange={v=>{const nw=[...site.why];nw[i]={...w,t:v};saveSite({why:nw});}}/>
+                    <AField label="Description" value={w.d} onChange={v=>{const nw=[...site.why];nw[i]={...w,d:v};saveSite({why:nw});}}/>
+                  </div>
+                ))}
+              </div>
+              <AField label="Why Section Title" value={site.whyTitle} onChange={v=>saveSite({whyTitle:v})}/>
+              <ASaveBtn onClick={ok}/>
+            </ASection>
+
+            <ASection title="📞 Contact Info" sub="About page par dikhti info">
+              <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr",gap:14 }}>
+                <AField label="Phone / WhatsApp" value={site.phone} onChange={v=>saveSite({phone:v})}/>
+                <AField label="Email" value={site.email} onChange={v=>saveSite({email:v})}/>
+                <AField label="Address" value={site.address} onChange={v=>saveSite({address:v})}/>
+              </div>
+              <ASaveBtn onClick={ok}/>
+            </ASection>
+          </div>
+        )}
+
+        {/* ─── THEMES ─── */}
+        {pg==="themes" && (
+          <div style={{ display:"flex",flexDirection:"column",gap:18 }}>
+            <ASection title="🎨 Built-in Themes" sub="Ek click mein website ka pura look badlo">
+              <div style={{ display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:16 }}>
+                {Object.values(THEMES).map(th=>(
+                  <div key={th.id} onClick={()=>applyTheme(th.id)} style={{ background:th.bg,borderRadius:18,padding:20,cursor:"pointer",border:`3px solid ${themeId===th.id&&!customTheme?.active?th.accent:"transparent"}`,position:"relative",overflow:"hidden",transition:"all .2s" }}>
+                    <div style={{ display:"flex",gap:8,marginBottom:12 }}>
+                      {[th.accent,"#444","#333"].map((c,i)=><div key={i} style={{ width:16,height:16,borderRadius:"50%",background:c }}/>)}
+                    </div>
+                    <div style={{ color:th.text,fontWeight:700,fontSize:15,marginBottom:4 }}>{th.name}</div>
+                    <div style={{ display:"flex",gap:6,marginTop:10 }}>
+                      <div style={{ flex:1,height:8,background:th.cardBg,borderRadius:4 }}/>
+                      <div style={{ width:40,height:8,background:th.accent,borderRadius:4 }}/>
+                    </div>
+                    {themeId===th.id&&!customTheme?.active&&<div style={{ position:"absolute",top:10,right:10,background:th.accent,color:"#000",fontSize:11,fontWeight:800,padding:"3px 8px",borderRadius:20 }}>✓ Active</div>}
+                  </div>
+                ))}
+              </div>
+            </ASection>
+
+            <ASection title="🖌️ Custom Theme Builder" sub="Apna khud ka rang aur style banao">
+              <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:16 }}>
+                {[["Background Color","bg"],["Card Background","cardBg"],["Section Background","sectionBg"],["Text Color","text"],["Muted Text","textMuted"],["Accent / Brand Color","accent"]].map(([l,k])=>(
+                  <div key={k}>
+                    <label style={ALbl}>{l}</label>
+                    <div style={{ display:"flex",gap:8,alignItems:"center" }}>
+                      <input type="color" value={cTheme[k]||"#ffffff"} onChange={e=>setCTheme({...cTheme,[k]:e.target.value})} style={{ width:40,height:36,border:"1px solid #e5e7eb",borderRadius:8,cursor:"pointer",padding:2 }}/>
+                      <input value={cTheme[k]||""} onChange={e=>setCTheme({...cTheme,[k]:e.target.value})} className="ainp" style={{ ...AInp,flex:1,fontFamily:"monospace",fontSize:12 }}/>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div style={{ marginTop:16 }}>
+                <label style={ALbl}>Font Style</label>
+                <select value={cTheme.font||"'Georgia',serif"} onChange={e=>setCTheme({...cTheme,font:e.target.value})} className="ainp" style={{ ...AInp,width:300 }}>
+                  {[["'Georgia',serif","Georgia (Luxury)"],["'Trebuchet MS',sans-serif","Trebuchet (Modern)"],["'Courier New',monospace","Courier (Tech)"],["'Palatino',serif","Palatino (Classic)"],["'Tahoma',sans-serif","Tahoma (Clean)"]].map(([v,l])=><option key={v} value={v}>{l}</option>)}
+                </select>
+              </div>
+              <div style={{ marginTop:16,padding:20,background:cTheme.bg||"#080c10",borderRadius:16,border:"1px solid #ddd" }}>
+                <div style={{ color:cTheme.accent||"#c9a84c",fontSize:11,letterSpacing:2,marginBottom:8 }}>PREVIEW</div>
+                <div style={{ color:cTheme.text||"#e8e0d0",fontSize:20,fontWeight:700,fontFamily:cTheme.font,marginBottom:6 }}>Sarah Drive</div>
+                <div style={{ color:cTheme.textMuted||"#666",fontSize:13,fontFamily:cTheme.font,marginBottom:14 }}>Premium Car Rental Services</div>
+                <div style={{ display:"inline-block",background:`linear-gradient(135deg,${cTheme.accent||"#c9a84c"},#9a6820)`,color:"#000",padding:"8px 18px",borderRadius:8,fontSize:13,fontWeight:700 }}>Book Karo →</div>
+              </div>
+              <button onClick={()=>{ const ct={...cTheme,accentGrad:`linear-gradient(135deg,${cTheme.accent},#555)`,navBg:cTheme.bg+"ee",border:`rgba(${hexToRgb(cTheme.accent||"#c9a84c")},0.15)`,preview:cTheme.accent,id:"custom",name:"Custom",active:true}; applyCustom(ct); ok("🎨 Custom Theme Applied!"); }} style={{ marginTop:16,background:`linear-gradient(135deg,${G},#9a6820)`,border:"none",color:"#000",padding:"13px 28px",borderRadius:12,cursor:"pointer",fontWeight:800,fontSize:15 }}>✅ Custom Theme Apply Karo</button>
+            </ASection>
+
+            <ASection title="📁 CSS File Upload" sub="Apni custom CSS file upload karein (advanced)">
+              <div style={{ background:"#f8fafc",border:"2px dashed #dde3ea",borderRadius:16,padding:32,textAlign:"center" }}>
+                <div style={{ fontSize:36,marginBottom:12 }}>📂</div>
+                <div style={{ fontWeight:700,color:"#555",marginBottom:6 }}>CSS File Drop Karein</div>
+                <div style={{ color:"#bbb",fontSize:13,marginBottom:16 }}>Ya click karein select karne ke liye</div>
+                <input type="file" accept=".css" style={{ display:"none" }} id="cssup" onChange={e=>{
+                  const f=e.target.files?.[0];
+                  if(f){ const r=new FileReader(); r.onload=ev=>{ ok(`📁 ${f.name} Upload Hua!`); }; r.readAsText(f); }
+                }}/>
+                <label htmlFor="cssup" style={{ background:`linear-gradient(135deg,${G},#9a6820)`,color:"#000",padding:"11px 24px",borderRadius:10,cursor:"pointer",fontWeight:700,fontSize:14 }}>📁 CSS File Choose Karein</label>
+              </div>
+            </ASection>
+          </div>
+        )}
+
+        {/* ─── PIXELS ─── */}
+        {pg==="pixels" && (
+          <div style={{ display:"flex",flexDirection:"column",gap:18 }}>
+            {[
+              {key:"meta",name:"Meta / Facebook Pixel",icon:"📘",clr:"#1877f2",idKey:"metaId",onKey:"metaOn",ph:"1234567890123456",events:["PageView","ViewContent","InitiateCheckout","Purchase"],guide:"Facebook Ads Manager → Events Manager → Pixels → ID copy karein"},
+              {key:"tiktok",name:"TikTok Pixel",icon:"🎵",clr:"#010101",idKey:"tiktokId",onKey:"tiktokOn",ph:"ABCDE12345FGHIJ",events:["PageView","ViewContent","InitiateCheckout","CompletePayment"],guide:"TikTok Ads → Assets → Events → Web Events → Pixel ID"},
+              {key:"google",name:"Google Analytics 4",icon:"📊",clr:"#4285f4",idKey:"googleId",onKey:"googleOn",ph:"G-XXXXXXXXXX",events:["PageView","view_item","begin_checkout","purchase"],guide:"analytics.google.com → Admin → Data Streams → Measurement ID"},
+              {key:"snap",name:"Snapchat Pixel",icon:"👻",clr:"#fffc00",idKey:"snapId",onKey:"snapOn",ph:"xxxxxxxx-xxxx-xxxx",events:["PageView","ViewContent","START_CHECKOUT","PURCHASE"],guide:"Snap Ads Manager → Assets → Snap Pixel → Pixel ID"},
+            ].map(px=>(
+              <ASection key={px.key} title={`${px.icon} ${px.name}`} sub={px.guide}>
+                <div style={{ display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:16 }}>
+                  <AToggle on={pxCfg[px.onKey]} onChange={v=>savePx({...pxCfg,[px.onKey]:v})} label="Pixel Active"/>
+                  <span style={{ background:pxCfg[px.onKey]&&pxCfg[px.idKey]?"#dcfce7":"#fee2e2",color:pxCfg[px.onKey]&&pxCfg[px.idKey]?"#16a34a":"#dc2626",padding:"4px 12px",borderRadius:20,fontSize:12,fontWeight:700 }}>{pxCfg[px.onKey]&&pxCfg[px.idKey]?"● Active":"○ Off"}</span>
+                </div>
+                <label style={ALbl}>Pixel ID</label>
+                <input placeholder={px.ph} value={pxCfg[px.idKey]||""} onChange={e=>savePx({...pxCfg,[px.idKey]:e.target.value})} className="ainp"
+                  style={{ ...AInp,width:"100%",fontFamily:"monospace",marginBottom:14 }}/>
+                <div style={{ background:"#f8fafc",borderRadius:12,padding:14,display:"flex",gap:20,flexWrap:"wrap" }}>
+                  {px.events.map(ev=><div key={ev} style={{ display:"flex",gap:6,alignItems:"center",fontSize:12,color:"#666" }}><span style={{ color:px.clr,fontSize:14 }}>✓</span>{ev}</div>)}
+                </div>
+                <div style={{ background:"#f0f4ff",borderRadius:10,padding:12,marginTop:12,fontFamily:"monospace",fontSize:11,color:"#555",wordBreak:"break-all" }}>
+                  ID: <strong>{pxCfg[px.idKey]||"(not set)"}</strong> &nbsp;|&nbsp; Status: <strong style={{ color:pxCfg[px.onKey]&&pxCfg[px.idKey]?"#22c55e":"#ef4444" }}>{pxCfg[px.onKey]&&pxCfg[px.idKey]?"FIRING":"PAUSED"}</strong>
+                </div>
+              </ASection>
+            ))}
+
+            {/* LIVE LOG */}
+            <ASection title="📊 Live Pixel Events Log" sub="Tamam platform ki events yahan dikhti hain">
+              <div style={{ display:"flex",flexDirection:"column",gap:8,maxHeight:320,overflowY:"auto" }}>
+                {LS.get("sd_pixel_logs",[]).length===0
+                  ? <div style={{ textAlign:"center",color:"#ccc",padding:"28px 0" }}>Website use karo — events yahan aayenge</div>
+                  : LS.get("sd_pixel_logs",[]).map((l,i)=>(
+                    <div key={i} style={{ background:"#f8fafc",borderRadius:10,padding:"10px 14px",display:"flex",alignItems:"center",gap:12,fontSize:12 }}>
+                      <span style={{ fontSize:16 }}>{l.px==="meta"?"📘":l.px==="tiktok"?"🎵":l.px==="google"?"📊":"👻"}</span>
+                      <span style={{ fontWeight:700,color:"#111",minWidth:140 }}>{l.event}</span>
+                      <span style={{ color:"#999",flex:1,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap" }}>{l.data}</span>
+                      <span style={{ color:"#ccc",fontSize:10,whiteSpace:"nowrap" }}>{l.time}</span>
+                    </div>
+                  ))
+                }
+              </div>
+            </ASection>
+          </div>
+        )}
+
+        {/* ─── CARS ─── */}
+        {pg==="cars" && (
+          <>
+            <div style={{ display:"flex",justifyContent:"flex-end",marginBottom:16 }}>
+              <button onClick={()=>setShowAddCar(!showAddCar)} style={{ background:`linear-gradient(135deg,${G},#9a6820)`,border:"none",color:"#000",padding:"11px 22px",borderRadius:10,cursor:"pointer",fontWeight:800,fontSize:14 }}>+ Nai Car</button>
+            </div>
+            {showAddCar && (
+              <div style={{ background:"#fff",borderRadius:18,padding:22,border:"1px solid #edf2f7",marginBottom:16 }}>
+                <div style={{ fontWeight:800,marginBottom:16 }}>🚗 Nai Car Add Karo</div>
+                <div style={{ display:"grid",gridTemplateColumns:"repeat(3,1fr)",gap:14,marginBottom:14 }}>
+                  <AField label="Car Ka Naam" value={newCar.name} onChange={v=>setNewCar({...newCar,name:v})}/>
+                  <AField label="Price (Rs./din)" value={newCar.price} onChange={v=>setNewCar({...newCar,price:v})} type="number"/>
+                  <AField label="Seats" value={newCar.seats} onChange={v=>setNewCar({...newCar,seats:v})} type="number"/>
+                </div>
+                <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr",gap:14,marginBottom:14 }}>
+                  <div><label style={ALbl}>Type</label><select value={newCar.type} onChange={e=>setNewCar({...newCar,type:e.target.value})} className="ainp" style={{ ...AInp,width:"100%" }}>{["Sedan","SUV","4x4","Luxury","Van"].map(o=><option key={o}>{o}</option>)}</select></div>
+                  <div><label style={ALbl}>Fuel</label><select value={newCar.fuel} onChange={e=>setNewCar({...newCar,fuel:e.target.value})} className="ainp" style={{ ...AInp,width:"100%" }}>{["Petrol","Diesel","Electric"].map(o=><option key={o}>{o}</option>)}</select></div>
+                </div>
+                <div style={{ display:"flex",gap:10 }}>
+                  <button onClick={addCar} style={{ background:`linear-gradient(135deg,${G},#9a6820)`,border:"none",color:"#000",padding:"10px 22px",borderRadius:8,cursor:"pointer",fontWeight:800 }}>✅ Save</button>
+                  <button onClick={()=>setShowAddCar(false)} style={{ background:"#f8fafc",border:"1px solid #e5e7eb",color:"#666",padding:"10px 20px",borderRadius:8,cursor:"pointer" }}>Cancel</button>
+                </div>
+              </div>
+            )}
+            <div style={{ background:"#fff",borderRadius:18,border:"1px solid #edf2f7",overflow:"hidden" }}>
+              <table style={{ width:"100%",borderCollapse:"collapse" }}>
+                <thead><tr style={{ background:"#f8fafc" }}>{["Car","Type","Rs./Din","Seats","Fuel","Status","Action"].map(h=><th key={h} style={{ textAlign:"left",padding:"13px 14px",fontSize:11,color:"#bbb",fontWeight:700,textTransform:"uppercase" }}>{h}</th>)}</tr></thead>
+                <tbody>{cars.map(c=>(
+                  <tr key={c.id} style={{ borderBottom:"1px solid #f8fafc" }}>
+                    <td style={{ padding:"12px 14px" }}><div style={{ display:"flex",alignItems:"center",gap:10 }}><span style={{ fontSize:22 }}>{c.img}</span><span style={{ fontWeight:700 }}>{c.name}</span></div></td>
+                    <td style={{ padding:"12px 14px",color:"#888" }}>{c.type}</td>
+                    <td style={{ padding:"12px 14px",fontWeight:700,color:G }}>Rs. {c.price.toLocaleString()}</td>
+                    <td style={{ padding:"12px 14px",color:"#888" }}>{c.seats}</td>
+                    <td style={{ padding:"12px 14px",color:"#888" }}>{c.fuel}</td>
+                    <td style={{ padding:"12px 14px" }}><button onClick={()=>saveCars(cars.map(x=>x.id===c.id?{...x,status:x.status==="Available"?"Rented":"Available"}:x))} style={{ background:c.status==="Available"?"#dcfce7":"#fee2e2",color:c.status==="Available"?"#16a34a":"#dc2626",border:"none",padding:"4px 12px",borderRadius:20,fontSize:11,fontWeight:700,cursor:"pointer" }}>{c.status}</button></td>
+                    <td style={{ padding:"12px 14px" }}><button onClick={()=>saveCars(cars.filter(x=>x.id!==c.id))} style={{ background:"#fee2e2",border:"none",color:"#dc2626",padding:"6px 12px",borderRadius:8,cursor:"pointer",fontWeight:600,fontSize:12 }}>🗑️</button></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          </>
+        )}
+
+        {/* ─── BOOKINGS ─── */}
+        {pg==="bookings" && (
+          <>
+            <div style={{ display:"grid",gridTemplateColumns:"repeat(4,1fr)",gap:14,marginBottom:18 }}>
+              {["Pending","Confirmed","Completed","Cancelled"].map(s=>(
+                <div key={s} style={{ background:"#fff",borderRadius:14,padding:16,border:"1px solid #edf2f7",display:"flex",alignItems:"center",gap:10 }}>
+                  <div style={{ width:40,height:40,background:s==="Confirmed"?"#eff6ff":s==="Completed"?"#f0fdf4":s==="Cancelled"?"#fef2f2":"#fffbeb",borderRadius:10,display:"flex",alignItems:"center",justifyContent:"center",fontWeight:900,color:s==="Confirmed"?"#3b82f6":s==="Completed"?"#22c55e":s==="Cancelled"?"#ef4444":"#f59e0b",fontSize:17 }}>{books.filter(b=>b.status===s).length}</div>
+                  <span style={{ color:"#888",fontSize:12,fontWeight:600 }}>{s}</span>
+                </div>
+              ))}
+            </div>
+            <div style={{ background:"#fff",borderRadius:18,border:"1px solid #edf2f7",overflowX:"auto" }}>
+              <table style={{ width:"100%",borderCollapse:"collapse",minWidth:750 }}>
+                <thead><tr style={{ background:"#f8fafc" }}>{["Customer","Phone","Car","Tarikh","Total","Payment","Status","Update"].map(h=><th key={h} style={{ textAlign:"left",padding:"12px 13px",fontSize:11,color:"#bbb",fontWeight:700,textTransform:"uppercase" }}>{h}</th>)}</tr></thead>
+                <tbody>{books.map(b=>(
+                  <tr key={b.id} style={{ borderBottom:"1px solid #f8fafc" }}>
+                    <td style={{ padding:"12px 13px",fontWeight:700,fontSize:13 }}>{b.customer}</td>
+                    <td style={{ padding:"12px 13px",color:"#888",fontSize:12 }}>{b.phone}</td>
+                    <td style={{ padding:"12px 13px",color:"#888",fontSize:12 }}>{b.car}</td>
+                    <td style={{ padding:"12px 13px",color:"#888",fontSize:11 }}>{b.from}→{b.to}</td>
+                    <td style={{ padding:"12px 13px",fontWeight:800 }}>Rs. {b.total.toLocaleString()}</td>
+                    <td style={{ padding:"12px 13px" }}><span style={{ background:"#f1f5f9",padding:"3px 9px",borderRadius:8,fontSize:11,fontWeight:600,color:"#555" }}>{b.payment}</span></td>
+                    <td style={{ padding:"12px 13px" }}><span style={{ background:b.status==="Confirmed"?"#eff6ff":b.status==="Completed"?"#f0fdf4":b.status==="Cancelled"?"#fef2f2":"#fffbeb",color:b.status==="Confirmed"?"#3b82f6":b.status==="Completed"?"#22c55e":b.status==="Cancelled"?"#ef4444":"#f59e0b",padding:"3px 10px",borderRadius:20,fontSize:11,fontWeight:700 }}>{b.status}</span></td>
+                    <td style={{ padding:"12px 13px" }}><select value={b.status} onChange={e=>saveBooks(books.map(x=>x.id===b.id?{...x,status:e.target.value}:x))} style={{ padding:"6px 10px",border:"1px solid #e5e7eb",borderRadius:8,fontSize:12,cursor:"pointer" }}>{["Pending","Confirmed","Completed","Cancelled"].map(s=><option key={s}>{s}</option>)}</select></td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          </>
+        )}
+
+        {/* ─── DATABASE ─── */}
+        {pg==="database" && (
+          <div style={{ display:"flex",flexDirection:"column",gap:18 }}>
+            <div style={{ background:"#fff",borderRadius:18,padding:24,border:"1px solid #edf2f7",display:"flex",alignItems:"center",gap:20 }}>
+              <div style={{ width:58,height:58,background:dbStatus==="connected"?"#f0fdf4":"#f8fafc",borderRadius:16,display:"flex",alignItems:"center",justifyContent:"center",fontSize:28 }}>{dbStatus==="connected"?"✅":"🗄️"}</div>
+              <div style={{ flex:1 }}>
+                <div style={{ fontWeight:800,fontSize:18,color:dbStatus==="connected"?"#16a34a":"#111" }}>{dbStatus==="connected"?"Database Connected!":"Database Connect Karo"}</div>
+                <div style={{ color:"#bbb",fontSize:13 }}>{dbStatus==="connected"?"Sab data automatically save hoga":"Provider chunain aur credentials dalo"}</div>
+              </div>
+              {dbStatus==="connected"&&<button onClick={()=>{setDbStatus("disconnected");LS.set("sd_dbstatus","disconnected");}} style={{ background:"#fef2f2",border:"1px solid #fecaca",color:"#dc2626",padding:"10px 18px",borderRadius:10,cursor:"pointer",fontWeight:700 }}>Disconnect</button>}
+            </div>
+
+            <ASection title="Provider Chunain" sub="Ek bar connect — phir sab automatic">
+              <div style={{ display:"flex",gap:14,marginBottom:24,flexWrap:"wrap" }}>
+                {[["supabase","🟢","Supabase","Free & Easiest"],["firebase","🔥","Firebase","Google"],["mongodb","🍃","MongoDB","Atlas Cloud"]].map(([id,em,nm,sub])=>(
+                  <div key={id} onClick={()=>saveDb({...dbCfg,provider:id})} style={{ flex:1,minWidth:150,background:dbCfg.provider===id?"rgba(201,168,76,0.07)":"#f8fafc",border:`2px solid ${dbCfg.provider===id?G:"#edf2f7"}`,borderRadius:14,padding:18,cursor:"pointer",textAlign:"center" }}>
+                    <div style={{ fontSize:26,marginBottom:6 }}>{em}</div>
+                    <div style={{ fontWeight:700,fontSize:14 }}>{nm}</div>
+                    <div style={{ color:"#bbb",fontSize:12 }}>{sub}</div>
+                  </div>
+                ))}
+              </div>
+
+              {dbCfg.provider==="supabase" && <>
+                <div style={{ background:"#f0fdf4",border:"1px solid #86efac",borderRadius:12,padding:12,marginBottom:14,fontSize:12,color:"#166534" }}>💡 supabase.com → Project → Settings → API → URL + anon key copy karein</div>
+                <AField label="Project URL" value={dbCfg.url} onChange={v=>saveDb({...dbCfg,url:v})} placeholder="https://xxx.supabase.co" mono/>
+                <AField label="Anon Key" value={dbCfg.key} onChange={v=>saveDb({...dbCfg,key:v})} placeholder="eyJhbGciOi..." mono/>
+              </>}
+              {dbCfg.provider==="firebase" && <>
+                <div style={{ background:"#fff7ed",border:"1px solid #fdba74",borderRadius:12,padding:12,marginBottom:14,fontSize:12,color:"#9a3412" }}>💡 console.firebase.google.com → Project Settings → SDK Config</div>
+                <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr",gap:14 }}>
+                  <AField label="API Key" value={dbCfg.fbKey} onChange={v=>saveDb({...dbCfg,fbKey:v})} placeholder="AIzaSy..." mono/>
+                  <AField label="Project ID" value={dbCfg.fbProj} onChange={v=>saveDb({...dbCfg,fbProj:v})} placeholder="my-project-id" mono/>
+                </div>
+              </>}
+              {dbCfg.provider==="mongodb" && <>
+                <div style={{ background:"#f0fdf4",border:"1px solid #86efac",borderRadius:12,padding:12,marginBottom:14,fontSize:12,color:"#166534" }}>💡 cloud.mongodb.com → Cluster → Connect → Drivers → String copy karein</div>
+                <AField label="Connection String" value={dbCfg.mongo} onChange={v=>saveDb({...dbCfg,mongo:v})} placeholder="mongodb+srv://user:pass@cluster..." mono/>
+              </>}
+
+              <div style={{ display:"flex",gap:14,alignItems:"center",marginTop:18 }}>
+                <button onClick={testDb} disabled={dbTesting} style={{ background:`linear-gradient(135deg,${G},#9a6820)`,border:"none",color:"#000",padding:"13px 28px",borderRadius:12,cursor:"pointer",fontWeight:800,fontSize:15,opacity:dbTesting?0.7:1 }}>{dbTesting?"⏳ Testing...":"🔌 Connection Test Karo"}</button>
+                {dbStatus==="connected"&&<span style={{ color:"#22c55e",fontWeight:700 }}>✅ Connected!</span>}
+                {dbStatus==="error"&&<span style={{ color:"#ef4444",fontWeight:700 }}>❌ Failed — credentials check karo</span>}
+              </div>
+            </ASection>
+          </div>
+        )}
+
+        {/* ─── SETTINGS ─── */}
+        {pg==="settings" && (
+          <div style={{ display:"flex",flexDirection:"column",gap:18 }}>
+            <ASection title="🔐 Admin Login Credentials" sub="Email aur password change karein">
+              <div style={{ display:"grid",gridTemplateColumns:"1fr 1fr",gap:16 }}>
+                <AField label="Admin Email / Gmail" value={adminCreds.email} onChange={v=>setAdminCreds({...adminCreds,email:v})} type="email"/>
+                <AField label="Admin Password" value={adminCreds.password} onChange={v=>setAdminCreds({...adminCreds,password:v})} type="password"/>
+              </div>
+              <div style={{ background:"#fffbeb",border:"1px solid #fde68a",borderRadius:12,padding:12,marginTop:14,fontSize:13,color:"#92400e" }}>⚠️ Password change karne ke baad dobara login karna hoga. Bhool na jayein!</div>
+              <button onClick={()=>{ LS.set("sd_admin",adminCreds); ok("🔐 Credentials Saved! Dobara login karein."); setTimeout(()=>{LS.set("sd_auth",false);window.location.reload();},2500); }} style={{ marginTop:14,background:`linear-gradient(135deg,${G},#9a6820)`,border:"none",color:"#000",padding:"13px 28px",borderRadius:12,cursor:"pointer",fontWeight:800,fontSize:15 }}>💾 Save & Logout</button>
+            </ASection>
+
+            <ASection title="💳 Payment Methods" sub="Active payment options">
+              {[["📱","JazzCash","Active — Mobile account"],["💚","EasyPaisa","Active — Wallet"],["💳","Card","Active — Visa/Mastercard/UnionPay"]].map(([i,n,d])=>(
+                <div key={n} style={{ display:"flex",alignItems:"center",gap:14,padding:"14px 0",borderBottom:"1px solid #f1f5f9" }}>
+                  <span style={{ fontSize:24 }}>{i}</span>
+                  <div style={{ flex:1 }}><div style={{ fontWeight:700 }}>{n}</div><div style={{ color:"#bbb",fontSize:12 }}>{d}</div></div>
+                  <span style={{ background:"#dcfce7",color:"#16a34a",padding:"4px 12px",borderRadius:20,fontSize:12,fontWeight:700 }}>● Active</span>
+                </div>
+              ))}
+            </ASection>
+
+            <ASection title="🔄 Data Reset" sub="Website data reset karein (careful!)">
+              <button onClick={()=>{ if(window.confirm("Sab data delete ho jayega. Pakka?")){ LS.set("sd_cars",DEF_CARS); LS.set("sd_books",DEF_BOOKS); LS.set("sd_site",DEF_SITE); ok("🔄 Data Reset!"); }}} style={{ background:"#fef2f2",border:"1px solid #fecaca",color:"#dc2626",padding:"13px 28px",borderRadius:12,cursor:"pointer",fontWeight:700,fontSize:14 }}>🗑️ Sab Data Reset Karo</button>
+            </ASection>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  ADMIN UI HELPERS
+// ═══════════════════════════════════════════════════════════════
+const ALbl = { fontSize:11,fontWeight:700,color:"#888",display:"block",marginBottom:6,textTransform:"uppercase",letterSpacing:0.5 };
+const AInp = { padding:"10px 13px",border:"1px solid #e5e7eb",borderRadius:9,fontSize:14,boxSizing:"border-box",outline:"none",background:"#fff",width:"100%" };
+
+function ASection({ title, sub, children }) {
+  return (
+    <div style={{ background:"#fff",borderRadius:18,padding:26,border:"1px solid #edf2f7" }}>
+      <div style={{ fontWeight:800,fontSize:17,marginBottom:2 }}>{title}</div>
+      {sub && <div style={{ color:"#bbb",fontSize:13,marginBottom:18 }}>{sub}</div>}
+      {children}
+    </div>
+  );
+}
+function AField({ label, value, onChange, placeholder, type="text", mono=false }) {
+  return (
+    <div style={{ marginBottom:8 }}>
+      {label&&<label style={ALbl}>{label}</label>}
+      <input type={type} value={value} onChange={e=>onChange(e.target.value)} placeholder={placeholder||""} className="ainp"
+        style={{ ...AInp,fontFamily:mono?"monospace":"inherit" }}/>
+    </div>
+  );
+}
+function AToggle({ on, onChange, label }) {
+  return (
+    <div style={{ display:"flex",alignItems:"center",gap:12 }}>
+      <div onClick={()=>onChange(!on)} style={{ width:46,height:25,background:on?"#22c55e":"#e5e7eb",borderRadius:13,cursor:"pointer",position:"relative",transition:"background .2s" }}>
+        <div style={{ width:19,height:19,background:"#fff",borderRadius:"50%",position:"absolute",top:3,left:on?24:3,transition:"left .2s",boxShadow:"0 1px 3px rgba(0,0,0,0.2)" }}/>
+      </div>
+      <span style={{ fontSize:14,fontWeight:600,color:"#555" }}>{label}</span>
+    </div>
+  );
+}
+function ASaveBtn({ onClick }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <button onClick={()=>{onClick();setOk(true);setTimeout(()=>setOk(false),2000);}} style={{ marginTop:18,background:ok?"#f0fdf4":"linear-gradient(135deg,#c9a84c,#9a6820)",border:ok?"1px solid #86efac":"none",color:ok?"#16a34a":"#000",padding:"11px 24px",borderRadius:10,cursor:"pointer",fontWeight:800,fontSize:14,transition:"all .3s" }}>
+      {ok?"✅ Save Ho Gaya!":"💾 Save Karo"}
+    </button>
+  );
+}
+
+// Hex to RGB helper
+function hexToRgb(hex) {
+  const r=/^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex||"#c9a84c");
+  return r?`${parseInt(r[1],16)},${parseInt(r[2],16)},${parseInt(r[3],16)}`:"201,168,76";
+}
